@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Aplikasi Presensi Siswa - Kelola absensi harian dan rekap bulanan secara digital" />
+  <title>Aplikasi Presensi Siswa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { margin: 0; background: #F0FAFA; }
+    input, select, textarea, button { font-family: inherit; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #F0FAFA; }
+    ::-webkit-scrollbar-thumb { background: #B2DEDE; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- React & ReactDOM via CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel untuk transform JSX di browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect, useCallback } = React;
+
+
+// ═══════════════════════════════════════════════════════════════════
+// KONSTANTA & KONFIGURASI
+// ═══════════════════════════════════════════════════════════════════
+const C = {
+  navy:"#0B5E5E", navyMid:"#0E7070", navyLight:"#E6F7F7",
+  red:"#E05B2B", redLight:"#FEF0EB",
+  green:"#0A7A6E", greenLight:"#E4F7F5",
+  blue:"#1A9E9E", blueLight:"#E0F6F6",
+  amber:"#D97706", amberLight:"#FFF8E1",
+  slate:"#F0FAFA", border:"#B2DEDE",
+  text:"#0B3A3A", muted:"#4A8080", white:"#FFFFFF",
+  purple:"#0B7A7A", purpleLight:"#E0F5F5",
+};
+
+const STATUS = {
+  H:{ label:"Hadir",   color:C.green,  bg:C.greenLight  },
+  S:{ label:"Sakit",   color:C.amber,  bg:C.amberLight  },
+  I:{ label:"Izin",    color:C.blue,   bg:C.blueLight   },
+  A:{ label:"Alpa",    color:C.red,    bg:C.redLight    },
+};
+
+const FIXED_HOL = ["01-01","05-01","06-01","08-17","12-25"];
+const MOVING_HOL = new Set([
+  "2024-02-08","2024-02-09","2024-02-10","2024-03-11","2024-03-12","2024-03-29","2024-03-31",
+  "2024-04-10","2024-04-11","2024-04-12","2024-05-09","2024-05-10","2024-05-23","2024-05-24",
+  "2024-06-17","2024-06-18","2025-01-27","2025-01-29","2025-03-29","2025-03-31","2025-04-01",
+  "2025-04-18","2025-05-12","2025-05-29","2025-06-06","2026-02-17","2026-03-19","2026-03-20",
+  "2026-03-21","2026-04-03","2026-05-01","2026-05-14","2026-05-27","2027-02-08","2027-03-09",
+  "2027-03-10","2027-03-11","2027-03-26","2027-05-06","2027-05-16","2027-10-29","2028-01-28",
+  "2028-02-26","2028-02-27","2028-03-22","2028-04-14","2028-05-05","2028-05-25","2029-02-13",
+  "2029-02-15","2029-02-16","2029-03-30","2029-04-24","2029-05-10","2030-02-04","2030-02-05",
+  "2030-02-06","2030-03-05","2030-04-13","2030-04-19","2030-05-02",
+]);
+const MONTHS = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+const TAHUN_AJARAN = ["2024/2025","2025/2026","2026/2027","2027/2028","2028/2029","2029/2030"];
+const SOCIAL = [
+  { label:"Instagram", url:"https://www.instagram.com/bilqisgayahasanah?igsh=MTBjZzJ1YnNwM2V4dQ%3D%3D&utm_source=qr" },
+  { label:"Facebook",  url:"https://www.facebook.com/share/1F4qcXn17z/?mibextid=wwXIfr" },
+  { label:"TikTok",    url:"https://www.tiktok.com/@guru.pembelajar?_r=1&_t=ZS-95qljmeBNVx" },
+  { label:"YouTube",   url:"https://youtube.com/@guru.pembelajar02?si=ScTpoWLe5M8CnyMl" },
+];
+
+// ═══════════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════════
+const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const getDays = (ym) => { if (!ym) return 0; const [y,m]=ym.split("-"); return new Date(y,m,0).getDate(); };
+const fmtMonthYear = (ym) => { if (!ym) return ""; const [y,m]=ym.split("-"); return `${MONTHS[parseInt(m)-1]} ${y}`; };
+const isAutoHol = (ds) => { const d=new Date(ds); if(d.getDay()===0) return true; if(FIXED_HOL.includes(ds.slice(5))) return true; return MOVING_HOL.has(ds); };
+
+const stGet = async (k) => {
+  try {
+    if (window.storage) { const r=await window.storage.get(k); return r?JSON.parse(r.value):null; }
+    const v=localStorage.getItem(k); return v?JSON.parse(v):null;
+  } catch { return null; }
+};
+const stSet = async (k,v) => {
+  try {
+    if (window.storage) { await window.storage.set(k,JSON.stringify(v)); return; }
+    localStorage.setItem(k,JSON.stringify(v));
+  } catch {}
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// STYLE HELPERS
+// ═══════════════════════════════════════════════════════════════════
+const card  = (extra={}) => ({ background:C.white, border:`1px solid ${C.border}`, borderRadius:8, padding:"20px 24px", marginBottom:16, ...extra });
+const label = (extra={}) => ({ display:"block", fontSize:11, fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase", color:C.muted, marginBottom:5, ...extra });
+const inp   = (extra={}) => ({ width:"100%", padding:"9px 12px", border:`1px solid ${C.border}`, borderRadius:6, fontSize:14, color:C.text, background:C.white, outline:"none", boxSizing:"border-box", fontFamily:"inherit", ...extra });
+const btn   = (bg,color,extra={}) => ({ background:bg, color, border:`1px solid ${bg==="transparent"||bg===C.white?C.border:bg}`, borderRadius:6, padding:"9px 16px", fontSize:12, fontWeight:700, letterSpacing:"0.06em", textTransform:"uppercase", cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, fontFamily:"inherit", ...extra });
+const pill  = (color,bg,extra={}) => ({ background:bg, color, fontSize:11, fontWeight:700, padding:"3px 10px", borderRadius:20, display:"inline-block", ...extra });
+const thS   = (extra={}) => ({ background:C.navy, color:"#fff", padding:"7px 8px", textAlign:"center", fontSize:10, fontWeight:700, letterSpacing:"0.06em", textTransform:"uppercase", border:`1px solid ${C.navyMid}`, ...extra });
+const tdS   = (extra={}) => ({ padding:"7px 8px", textAlign:"center", borderBottom:`1px solid ${C.border}`, fontSize:13, ...extra });
+
+// ═══════════════════════════════════════════════════════════════════
+// TOAST
+// ═══════════════════════════════════════════════════════════════════
+function Toast({ msg, type, onDone }) {
+  useEffect(() => { const t = setTimeout(onDone, 2500); return () => clearTimeout(t); }, []);
+  const bg = type==="success"?C.green : type==="error"?C.red : C.navy;
+  return (
+    <div style={{ position:"fixed", bottom:28, left:"50%", transform:"translateX(-50%)", background:bg, color:"#fff", padding:"11px 22px", borderRadius:8, fontSize:13, fontWeight:600, zIndex:999, boxShadow:"0 4px 20px rgba(0,0,0,0.18)", whiteSpace:"nowrap" }}>
+      {msg}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// CONFIRM MODAL
+// ═══════════════════════════════════════════════════════════════════
+function ConfirmModal({ msg, onYes, onNo }) {
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
+      <div style={{ background:C.white, borderRadius:10, padding:28, maxWidth:360, width:"100%", boxShadow:"0 8px 40px rgba(0,0,0,0.2)" }}>
+        <p style={{ fontSize:15, marginBottom:20, lineHeight:1.6, color:C.text }}>{msg}</p>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+          <button style={btn(C.white,C.text)} onClick={onNo}>Batal</button>
+          <button style={btn(C.red,"#fff")} onClick={onYes}>Ya, Hapus</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// EDIT STUDENT MODAL
+// ═══════════════════════════════════════════════════════════════════
+function EditStudentModal({ student, onSave, onClose }) {
+  const [form, setForm] = useState({ ...student });
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
+      <div style={{ background:C.white, borderRadius:10, padding:28, maxWidth:400, width:"100%", boxShadow:"0 8px 40px rgba(0,0,0,0.2)" }}>
+        <h3 style={{ fontSize:15, fontWeight:700, marginBottom:18, color:C.navy, textTransform:"uppercase", letterSpacing:"0.05em" }}>Edit Data Siswa</h3>
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          {[["NIS","nis"],["NISN","nisn"],["Nama Lengkap","nama"]].map(([lbl,key]) => (
+            <div key={key}>
+              <label style={label()}>{lbl}</label>
+              <input style={inp()} value={form[key]} onChange={e => setForm(p=>({...p,[key]:key==="nama"?e.target.value.toUpperCase():e.target.value}))} />
+            </div>
+          ))}
+          <div>
+            <label style={label()}>Jenis Kelamin</label>
+            <select style={inp()} value={form.jk} onChange={e=>setForm(p=>({...p,jk:e.target.value}))}>
+              <option value="L">Laki-laki (L)</option>
+              <option value="P">Perempuan (P)</option>
+            </select>
+          </div>
+        </div>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end", marginTop:20 }}>
+          <button style={btn(C.white,C.text)} onClick={onClose}>Batal</button>
+          <button style={btn(C.navy,"#fff")} onClick={()=>onSave(form)}>Simpan Perubahan</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// BACKUP / RESTORE MODAL
+// ═══════════════════════════════════════════════════════════════════
+function BackupModal({ data, onRestore, onClose }) {
+  const [restoreText, setRestoreText] = useState("");
+  const [mode, setMode] = useState("export");
+  const jsonStr = JSON.stringify(data, null, 2);
+
+  const copyToClipboard = () => {
+    navigator.clipboard?.writeText(jsonStr).catch(()=>{});
+  };
+
+  const handleRestore = () => {
+    try {
+      const parsed = JSON.parse(restoreText);
+      if (!parsed.classes || !parsed.master) throw new Error("Format tidak valid");
+      onRestore(parsed);
+    } catch {
+      alert("Format JSON tidak valid. Pastikan data backup yang benar.");
+    }
+  };
+
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
+      <div style={{ background:C.white, borderRadius:10, padding:28, maxWidth:540, width:"100%", boxShadow:"0 8px 40px rgba(0,0,0,0.2)", maxHeight:"85vh", display:"flex", flexDirection:"column" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+          <h3 style={{ fontSize:15, fontWeight:700, color:C.navy, textTransform:"uppercase", letterSpacing:"0.05em", margin:0 }}>Backup & Restore Data</h3>
+          <button onClick={onClose} style={{ background:"none", border:"none", cursor:"pointer", fontSize:20, color:C.muted }}>×</button>
+        </div>
+        <div style={{ display:"flex", gap:8, marginBottom:16 }}>
+          <button style={btn(mode==="export"?C.navy:C.white, mode==="export"?"#fff":C.text)} onClick={()=>setMode("export")}>📤 Export</button>
+          <button style={btn(mode==="import"?C.navy:C.white, mode==="import"?"#fff":C.text)} onClick={()=>setMode("import")}>📥 Import</button>
+        </div>
+        {mode==="export" ? (
+          <>
+            <p style={{ fontSize:12, color:C.muted, marginBottom:10 }}>Salin teks JSON di bawah ini dan simpan ke tempat yang aman sebagai cadangan data Anda.</p>
+            <textarea readOnly value={jsonStr} style={{ ...inp(), flex:1, height:220, fontFamily:"monospace", fontSize:11, resize:"none", background:C.slate }} />
+            <button style={{ ...btn(C.green,"#fff"), marginTop:12, justifyContent:"center" }} onClick={copyToClipboard}>📋 Salin ke Clipboard</button>
+          </>
+        ) : (
+          <>
+            <p style={{ fontSize:12, color:C.muted, marginBottom:10 }}>Tempel data JSON backup Anda di bawah ini untuk memulihkan data.</p>
+            <textarea value={restoreText} onChange={e=>setRestoreText(e.target.value)} placeholder='Paste JSON backup di sini...' style={{ ...inp(), flex:1, height:220, fontFamily:"monospace", fontSize:11, resize:"none" }} />
+            <button style={{ ...btn(C.red,"#fff"), marginTop:12, justifyContent:"center" }} onClick={handleRestore}>⚠️ Pulihkan Data (akan menimpa data saat ini)</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// CHART COMPONENT
+// ═══════════════════════════════════════════════════════════════════
+function AttendanceChart({ recap, hariEfektif }) {
+  if (!recap || recap.length === 0) return <div style={{ textAlign:"center", padding:"30px 0", color:C.muted, fontSize:13 }}>Belum ada data untuk ditampilkan.</div>;
+  const totS = recap.reduce((a,r)=>a+r.S,0);
+  const totI = recap.reduce((a,r)=>a+r.I,0);
+  const totA = recap.reduce((a,r)=>a+r.A,0);
+  const totH = recap.reduce((a,r)=>a+r.H,0);
+  const total = totH+totS+totI+totA || 1;
+  const bars = [
+    { label:"Hadir", val:totH, color:C.green },
+    { label:"Sakit", val:totS, color:C.amber },
+    { label:"Izin",  val:totI, color:C.blue  },
+    { label:"Alpa",  val:totA, color:C.red   },
+  ];
+  const maxVal = Math.max(...bars.map(b=>b.val), 1);
+  const topAbsen = [...recap].map(s=>({...s,tot:s.S+s.I+s.A})).filter(s=>s.tot>0).sort((a,b)=>b.tot-a.tot).slice(0,5);
+  const pHadir = ((totH/total)*100).toFixed(1);
+
+  return (
+    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:24 }}>
+      <div>
+        <p style={label({ marginBottom:12 })}>Distribusi Kehadiran</p>
+        {bars.map(b => (
+          <div key={b.label} style={{ marginBottom:10 }}>
+            <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, marginBottom:4 }}>
+              <span style={{ fontWeight:700, color:b.color }}>{b.label}</span>
+              <span style={{ color:C.muted }}>{b.val} sesi ({((b.val/total)*100).toFixed(1)}%)</span>
+            </div>
+            <div style={{ background:C.border, borderRadius:4, height:9, overflow:"hidden" }}>
+              <div style={{ width:`${(b.val/maxVal)*100}%`, background:b.color, height:"100%", borderRadius:4, transition:"width 0.6s ease" }} />
+            </div>
+          </div>
+        ))}
+        <div style={{ marginTop:16, display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}>
+          <div style={{ background:C.greenLight, borderRadius:8, padding:"10px 14px", textAlign:"center" }}>
+            <div style={{ fontSize:10, fontWeight:700, color:C.green, letterSpacing:"0.06em", marginBottom:2 }}>TINGKAT KEHADIRAN</div>
+            <div style={{ fontSize:22, fontWeight:700, color:C.green }}>{pHadir}%</div>
+          </div>
+          <div style={{ background:C.navyLight, borderRadius:8, padding:"10px 14px", textAlign:"center" }}>
+            <div style={{ fontSize:10, fontWeight:700, color:C.navy, letterSpacing:"0.06em", marginBottom:2 }}>HARI EFEKTIF</div>
+            <div style={{ fontSize:22, fontWeight:700, color:C.navy }}>{hariEfektif}</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p style={label({ marginBottom:12 })}>Top 5 Siswa Paling Sering Absen</p>
+        {topAbsen.length === 0
+          ? <div style={{ textAlign:"center", padding:"24px 0", color:C.muted, fontSize:13 }}>🎉 Semua siswa hadir penuh!</div>
+          : topAbsen.map((s,i) => (
+            <div key={s.id} style={{ display:"flex", alignItems:"center", gap:10, marginBottom:8, padding:"7px 10px", background:i===0?C.redLight:C.slate, borderRadius:6 }}>
+              <div style={{ width:24, height:24, borderRadius:"50%", background:i===0?C.red:C.border, color:i===0?"#fff":C.muted, fontSize:11, fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>{i+1}</div>
+              <div style={{ flex:1, overflow:"hidden" }}>
+                <div style={{ fontSize:12, fontWeight:700, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{s.nama}</div>
+                <div style={{ fontSize:11, color:C.muted }}>S:{s.S} · I:{s.I} · A:{s.A}</div>
+              </div>
+              <div style={{ fontSize:14, fontWeight:700, color:C.red }}>{s.tot}×</div>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// HOLIDAY MANAGER
+// ═══════════════════════════════════════════════════════════════════
+function HolidayManager({ master, setMaster }) {
+  const [newHol, setNewHol] = useState("");
+  const [desc, setDesc] = useState("");
+  const custom = master.customHolidays || [];
+  const removed = master.removedHolidays || [];
+  const customDescs = master.customHolidayDescs || {};
+
+  const add = () => {
+    if (!newHol) return;
+    if (custom.includes(newHol)) return;
+    setMaster(p => ({
+      ...p,
+      customHolidays: [...(p.customHolidays||[]), newHol],
+      customHolidayDescs: { ...(p.customHolidayDescs||{}), [newHol]: desc || "Libur Tambahan" }
+    }));
+    setNewHol(""); setDesc("");
+  };
+  const remove = (d) => setMaster(p => ({
+    ...p,
+    customHolidays: (p.customHolidays||[]).filter(x=>x!==d),
+    customHolidayDescs: Object.fromEntries(Object.entries(p.customHolidayDescs||{}).filter(([k])=>k!==d))
+  }));
+  const restore = (d) => setMaster(p => ({ ...p, removedHolidays:(p.removedHolidays||[]).filter(x=>x!==d) }));
+
+  return (
+    <div>
+      <div style={card()}>
+        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16, paddingBottom:12, borderBottom:`1px solid ${C.border}` }}>
+          <span style={{ fontSize:13, fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:C.navy }}>➕ Tambah Hari Libur</span>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr auto", gap:10, alignItems:"flex-end" }}>
+          <div>
+            <label style={label()}>Tanggal</label>
+            <input type="date" value={newHol} onChange={e=>setNewHol(e.target.value)} style={inp()} />
+          </div>
+          <div>
+            <label style={label()}>Keterangan (opsional)</label>
+            <input type="text" value={desc} onChange={e=>setDesc(e.target.value)} placeholder="Ujian, Rapat, Acara..." style={inp()} />
+          </div>
+          <button style={btn(C.red,"#fff")} onClick={add}>+ Tambah</button>
+        </div>
+      </div>
+
+      {custom.length > 0 && (
+        <div style={card()}>
+          <p style={label({ marginBottom:12 })}>📌 Libur Custom yang Ditambahkan ({custom.length})</p>
+          <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+            {[...custom].sort().map(d => (
+              <div key={d} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"8px 14px", background:C.redLight, borderRadius:6, border:`1px solid ${C.red}22` }}>
+                <div>
+                  <span style={{ fontWeight:700, color:C.red, fontSize:13 }}>{d}</span>
+                  {customDescs[d] && <span style={{ fontSize:12, color:C.muted, marginLeft:10 }}>— {customDescs[d]}</span>}
+                </div>
+                <button onClick={()=>remove(d)} style={btn(C.white,C.red,{ padding:"4px 10px", fontSize:11 })}>Hapus</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {removed.length > 0 && (
+        <div style={card()}>
+          <p style={label({ marginBottom:12 })}>↩️ Libur Otomatis yang Dibatalkan ({removed.length})</p>
+          <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
+            {removed.map(d => (
+              <div key={d} style={{ display:"flex", alignItems:"center", gap:8, background:C.amberLight, border:`1px solid ${C.amber}33`, borderRadius:20, padding:"5px 14px" }}>
+                <span style={{ color:C.amber, fontWeight:700, fontSize:12 }}>{d}</span>
+                <button onClick={()=>restore(d)} style={{ background:"none", border:"none", cursor:"pointer", color:C.amber, fontSize:11, fontWeight:700, padding:0 }}>↩ pulihkan</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ ...card(), background:C.blueLight, border:`1px solid ${C.blue}33` }}>
+        <p style={{ fontSize:13, color:C.blue, margin:0, lineHeight:1.7 }}>
+          <strong>ℹ️ Sistem Hari Libur Otomatis:</strong> Aplikasi mendeteksi hari Minggu + hari libur nasional Indonesia s/d 2030. Klik angka tanggal di tabel rekap untuk toggle libur per hari. Libur tidak dihitung sebagai hari efektif.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════════════
+function App() {
+  const [tab, setTab] = useState("data");
+  const [loaded, setLoaded] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const [editingStudent, setEditingStudent] = useState(null);
+  const [showBackup, setShowBackup] = useState(false);
+  const [showChart, setShowChart] = useState(false);
+  const [showPaste, setShowPaste] = useState(false);
+  const [pasteData, setPasteData] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedDate, setSelectedDate] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0,7));
+  const [newClassName, setNewClassName] = useState("");
+  const [newStudent, setNewStudent] = useState({ nis:"", nisn:"", nama:"", jk:"L" });
+  const [activeClassId, setActiveClassId] = useState("main");
+  const saveTimer = useRef(null);
+
+  const [master, setMaster] = useState({
+    namaSekolah:"", namaKepsek:"", nipKepsek:"",
+    namaGuru:"", nipGuru:"", jenisGuru:"",
+    mataPelajaran:"", kelas:"", tahunAjaran:"", semester:"",
+    customHolidays:[], removedHolidays:[], customHolidayDescs:{},
+  });
+
+  const [classes, setClasses] = useState([
+    { id:"main", name:"Kelas Utama", students:[], attendance:{} }
+  ]);
+
+  const showToast = (msg, type="success") => setToast({ msg, type });
+
+  // ── Load ──
+  useEffect(() => {
+    (async () => {
+      const saved = await stGet("presensi:v2");
+      if (saved) {
+        if (saved.master) setMaster(p => ({ ...p, ...saved.master }));
+        if (saved.classes?.length > 0) { setClasses(saved.classes); setActiveClassId(saved.classes[0].id); }
+      }
+      setLoaded(true);
+    })();
+  }, []);
+
+  // ── Save (debounced) ──
+  useEffect(() => {
+    if (!loaded) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => stSet("presensi:v2", { master, classes }), 1200);
+  }, [master, classes, loaded]);
+
+  // ── Unsaved warning ──
+  useEffect(() => {
+    const handler = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, []);
+
+  // ── Holiday ──
+  const isHoliday = useCallback((ds) => {
+    if (master.removedHolidays?.includes(ds)) return false;
+    if (master.customHolidays?.includes(ds)) return true;
+    return isAutoHol(ds);
+  }, [master.customHolidays, master.removedHolidays]);
+
+  const toggleHoliday = (ds) => {
+    setMaster(prev => {
+      const added = prev.customHolidays||[];
+      const removed = prev.removedHolidays||[];
+      const isH = added.includes(ds)?true:removed.includes(ds)?false:isAutoHol(ds);
+      if (isH) {
+        if (added.includes(ds)) return {...prev,customHolidays:added.filter(d=>d!==ds)};
+        return {...prev,removedHolidays:[...removed,ds]};
+      } else {
+        if (removed.includes(ds)) return {...prev,removedHolidays:removed.filter(d=>d!==ds)};
+        return {...prev,customHolidays:[...added,ds]};
+      }
+    });
+  };
+
+  // ── Active class ──
+  const activeClass = classes.find(c=>c.id===activeClassId) || classes[0] || { id:"x", name:"—", students:[], attendance:{} };
+  const displayName = master.jenisGuru==="Guru Kelas" ? (master.kelas||"Kelas Utama") : activeClass.name;
+
+  const updateClass = (fn) => setClasses(prev => prev.map(c => c.id===activeClassId ? { ...c, ...fn(c) } : c));
+
+  // ── Class CRUD ──
+  const addClass = () => {
+    if (!newClassName.trim()) return;
+    const nc = { id:genId(), name:newClassName.trim(), students:[], attendance:{} };
+    setClasses(p=>[...p,nc]); setActiveClassId(nc.id); setNewClassName("");
+    showToast(`Kelas "${nc.name}" ditambahkan`);
+  };
+  const deleteClass = (id) => setConfirm({
+    msg:"Hapus kelas ini beserta seluruh data siswanya? Tindakan ini tidak dapat dibatalkan.",
+    onYes:() => {
+      const f = classes.filter(c=>c.id!==id);
+      if (f.length===0) { showToast("Minimal satu kelas harus ada","error"); setConfirm(null); return; }
+      setClasses(f); if(activeClassId===id) setActiveClassId(f[0].id);
+      setConfirm(null); showToast("Kelas dihapus");
+    }
+  });
+
+  // ── Student CRUD ──
+  const addStudent = () => {
+    const { nis, nisn, nama, jk } = newStudent;
+    if (!nama.trim()) { showToast("Nama siswa wajib diisi","error"); return; }
+    if (!nis.trim() && !nisn.trim()) { showToast("NIS atau NISN wajib diisi","error"); return; }
+    const ex = (classes.find(c=>c.id===activeClassId)||classes[0])?.students||[];
+    if (nis && ex.some(s=>s.nis===nis.trim())) { showToast("NIS sudah terdaftar di kelas ini","error"); return; }
+    updateClass(c=>({ students:[...(c.students||[]),{ ...newStudent, nama:nama.trim().toUpperCase(), nis:nis||"-", nisn:nisn||"-", id:genId() }] }));
+    setNewStudent({ nis:"",nisn:"",nama:"",jk:"L" });
+    showToast("Siswa berhasil ditambahkan");
+  };
+
+  const saveEditStudent = (updated) => {
+    if (!updated.nama.trim()) { showToast("Nama tidak boleh kosong","error"); return; }
+    updateClass(c=>({ students:(c.students||[]).map(s=>s.id===updated.id?updated:s) }));
+    setEditingStudent(null); showToast("Data siswa diperbarui");
+  };
+
+  const deleteStudent = (id) => setConfirm({
+    msg:"Hapus data siswa ini? Seluruh data absensinya juga akan terhapus.",
+    onYes:() => {
+      updateClass(c=>({ students:(c.students||[]).filter(s=>s.id!==id) }));
+      setConfirm(null); showToast("Siswa dihapus");
+    }
+  });
+
+  const importPaste = () => {
+    if (!pasteData.trim()) return;
+    const rows = pasteData.split("\n");
+    const result = [];
+    let start = 0;
+    const first = (rows[0]||"").toLowerCase();
+    if (first.includes("nis")||first.includes("nama")) start=1;
+    for (let i=start;i<rows.length;i++) {
+      const row = (rows[i]||"").trim(); if(!row) continue;
+      const cols = row.split(/[\t,;]/);
+      let nis="",nisn="",nama="",jk="";
+      if (cols.length>=4) {
+        const c0=(cols[0]||"").trim();
+        if (!isNaN(c0)&&c0!=="") { nis=(cols[1]||"").trim().replace(/['"]/g,""); nisn=(cols[2]||"").trim().replace(/['"]/g,""); nama=(cols[3]||"").trim().replace(/['"]/g,""); jk=((cols[4]||"").trim().replace(/['"]/g,"")||"").toUpperCase(); }
+        else { nis=c0.replace(/['"]/g,""); nisn=(cols[1]||"").trim().replace(/['"]/g,""); nama=(cols[2]||"").trim().replace(/['"]/g,""); jk=((cols[3]||"").trim().replace(/['"]/g,"")||"").toUpperCase(); }
+      } else if (cols.length===3) { nis=(cols[0]||"").trim().replace(/['"]/g,""); nama=(cols[1]||"").trim().replace(/['"]/g,""); jk=((cols[2]||"").trim().replace(/['"]/g,"")||"").toUpperCase(); }
+      else if (cols.length>=2) { nis=(cols[0]||"").trim().replace(/['"]/g,""); nama=(cols[1]||"").trim().replace(/['"]/g,""); }
+      if (nama||nis) { if(jk!=="L"&&jk!=="P") jk="-"; result.push({ id:genId(), nis:nis||"-", nisn:nisn||"-", nama:(nama||"Tanpa Nama").toUpperCase(), jk }); }
+    }
+    if (result.length===0) { showToast("Tidak ada data valid terdeteksi","error"); return; }
+    updateClass(c=>({ students:[...(c.students||[]),...result] }));
+    showToast(`${result.length} siswa berhasil diimpor`);
+    setPasteData(""); setShowPaste(false);
+  };
+
+  // ── Attendance ──
+  // Read directly from classes array to avoid stale closure
+  const getStatus = (sid, date) => {
+    const cls = classes.find(c => c.id === activeClassId) || classes[0];
+    return cls?.attendance?.[date]?.[sid] || "";
+  };
+
+  const handleAtt = (sid,status) => {
+    updateClass(c=>({ attendance:{ ...(c.attendance||{}), [selectedDate]:{ ...(c.attendance?.[selectedDate]||{}), [sid]:status, _confirmed:false } } }));
+  };
+
+  const confirmDay = () => {
+    if (!selectedDate) return;
+    updateClass(c=>({ attendance:{ ...(c.attendance||{}), [selectedDate]:{ ...(c.attendance?.[selectedDate]||{}), _confirmed:true } } }));
+    showToast(`Presensi ${selectedDate} dikonfirmasi ✓`);
+  };
+
+  const setAllStatus = (status) => {
+    updateClass(c=>{
+      const day = c.attendance?.[selectedDate]||{};
+      const newDay = { ...day, _confirmed:false };
+      (c.students||[]).forEach(st=>{ newDay[st.id]=status; });
+      return { attendance:{ ...(c.attendance||{}), [selectedDate]:newDay } };
+    });
+  };
+
+  const clickCell = (sid,ds) => {
+    if (isHoliday(ds)) return;
+    updateClass(c=>{
+      const att=c.attendance||{};
+      const day=att[ds]||{};
+      const cur=day[sid]||"H";
+      let next="H";
+      if (day._confirmed) {
+        if(cur==="H") next="S"; else if(cur==="S") next="I"; else if(cur==="I") next="A"; else next="";
+      }
+      const nd={...day,_confirmed:true};
+      if(next==="") delete nd[sid]; else nd[sid]=next;
+      return { attendance:{...att,[ds]:nd} };
+    });
+  };
+
+  // ── Recap ──
+  const calcRecap = () => {
+    const days=getDays(selectedMonth);
+    const currentClass = classes.find(c=>c.id===activeClassId) || classes[0] || { students:[], attendance:{} };
+    const sts=currentClass.students||[];
+    const att=currentClass.attendance||{};
+    let he=0;
+    // Hari efektif = hari yang sudah dikonfirmasi DAN bukan hari libur
+    for(let d=1;d<=days;d++){
+      const ds=`${selectedMonth}-${String(d).padStart(2,"0")}`;
+      if(att[ds]?._confirmed && !isHoliday(ds)) he++;
+    }
+    const recap=sts.map(st=>{
+      let H=0,S=0,I=0,A=0;
+      for(let d=1;d<=days;d++){
+        const ds=`${selectedMonth}-${String(d).padStart(2,"0")}`;
+        if(att[ds]?._confirmed && !isHoliday(ds)){
+          // Jika siswa tidak ada di data, berarti Hadir (default)
+          const s2=att[ds][st.id]||"H";
+          if(s2==="H")H++;else if(s2==="S")S++;else if(s2==="I")I++;else if(s2==="A")A++;
+        }
+      }
+      return {...st,H,S,I,A};
+    });
+    const pot=sts.length*he||1;
+    const tS=recap.reduce((a,r)=>a+r.S,0), tI=recap.reduce((a,r)=>a+r.I,0), tA=recap.reduce((a,r)=>a+r.A,0);
+    return { recap, he, days, pS:((tS/pot)*100).toFixed(2), pI:((tI/pot)*100).toFixed(2), pA:((tA/pot)*100).toFixed(2), pT:(((tS+tI+tA)/pot)*100).toFixed(2) };
+  };
+
+  const { recap, he, days, pS, pI, pA, pT } = calcRecap();
+  const liveStudents = (classes.find(c=>c.id===activeClassId)||classes[0])?.students||[];
+  const filteredStudents = liveStudents.filter(s => s.nama.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery) || s.nisn.includes(searchQuery));
+
+  // ── Export Word ──
+  const exportWord = () => {
+    const {recap:r,he:hh,days:d,pS:ps,pI:pi,pA:pa,pT:pt}=calcRecap();
+    const liveClass=classes.find(c=>c.id===activeClassId)||classes[0]||{attendance:{}};
+    const att=liveClass.attendance||{};
+    const [sy,sm]=selectedMonth.split("-");
+    const fmth=`${MONTHS[parseInt(sm)-1]}/ ${sy}`;
+    let hdrs="";
+    for(let i=1;i<=d;i++){
+      const ds=`${selectedMonth}-${String(i).padStart(2,"0")}`;
+      const hol=isHoliday(ds);
+      hdrs+=`<th style="width:1.6%;${hol?"border-left:2.5px solid #0EA5A5;border-right:2.5px solid #0EA5A5;background:#CCF0F0;color:#0E7070;":"border:1px solid black;"}">${i}</th>`;
+    }
+    let rows="";
+    r.forEach((st,i)=>{
+      let cells="";
+      for(let j=1;j<=d;j++){
+        const ds=`${selectedMonth}-${String(j).padStart(2,"0")}`;
+        const hol=isHoliday(ds);
+        const conf=att[ds]?._confirmed;
+        let val="";
+        if(conf&&!hol){const s2=att[ds]?.[st.id]||"H"; val=s2==="H"?"<b>&bull;</b>":s2;}
+        cells+=`<td style="${hol?"border-left:2.5px solid #0EA5A5;border-right:2.5px solid #0EA5A5;background:#E6FAFA;":"border:1px solid black;"}">${val}</td>`;
+      }
+      rows+=`<tr><td style="border:1px solid black;">${i+1}</td><td style="border:1px solid black;">${st.nis}</td><td style="border:1px solid black;">${st.nisn}</td><td style="border:1px solid black;text-align:left;padding-left:4px;">${st.nama}</td><td style="border:1px solid black;">${st.jk||"-"}</td>${cells}<td style="border:1px solid black;">${st.H}</td><td style="border:1px solid black;">${st.S}</td><td style="border:1px solid black;">${st.I}</td><td style="border:1px solid black;">${st.A}</td></tr>`;
+    });
+    const jbt=master.jenisGuru==="Guru Kelas"?"Guru Kelas":`Guru Mata Pelajaran ${master.mataPelajaran}`;
+    const html=`<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset="utf-8"><style>@page Section1{size:841.9pt 595.3pt;mso-page-orientation:landscape;margin:1.2cm;}div.Section1{page:Section1;}body{font-family:'Times New Roman',serif;}.dt{width:100%;border-collapse:collapse;table-layout:fixed;}.dt th,.dt td{padding:0.1cm;text-align:center;font-size:9pt;}.dt th{background:#f2f2f2;}</style></head><body><div class="Section1"><div style="text-align:center;"><h2 style="margin:0;">REKAPITULASI KEHADIRAN SISWA</h2><h3 style="margin:0 0 12px;">${master.namaSekolah||"NAMA SEKOLAH"}</h3></div><table style="width:100%;border:none;margin-bottom:10px;font-size:11pt;"><tr><td style="width:15%;border:none;">Jabatan</td><td style="width:35%;border:none;">: ${jbt}</td><td style="width:15%;border:none;">Bulan/Tahun</td><td style="border:none;">: ${fmth}</td></tr><tr><td style="border:none;">Kelas</td><td style="border:none;">: ${displayName} / ${master.semester}</td><td style="border:none;">Tahun Pelajaran</td><td style="border:none;">: ${master.tahunAjaran.replace("/", " / ")}</td></tr></table><table class="dt"><thead><tr><th rowspan="2" style="width:3%;border:1px solid black;">No</th><th rowspan="2" style="width:6%;border:1px solid black;">NIS</th><th rowspan="2" style="width:8%;border:1px solid black;">NISN</th><th rowspan="2" style="width:20%;border:1px solid black;">Nama Siswa</th><th rowspan="2" style="width:3%;border:1px solid black;">L/P</th><th colspan="${d}" style="border:1px solid black;">Tanggal</th><th colspan="4" style="border:1px solid black;">Total</th></tr><tr>${hdrs}<th style="border:1px solid black;width:2%;">H</th><th style="border:1px solid black;width:2%;">S</th><th style="border:1px solid black;width:2%;">I</th><th style="border:1px solid black;width:2%;">A</th></tr></thead><tbody>${rows}</tbody></table><table style="width:100%;border:none;margin-top:14px;font-size:10pt;font-weight:bold;"><tr><td>Jumlah Hari Efektif: ${hh} Hari</td></tr><tr><td>Prosentase Sakit: ${ps}%</td></tr><tr><td>Prosentase Izin: ${pi}%</td></tr><tr><td>Prosentase Alpa: ${pa}%</td></tr><tr><td style="color:#0B5E5E;">TOTAL KETIDAKHADIRAN: ${pt}%</td></tr></table><table style="width:100%;border:none;margin-top:30px;font-size:11pt;text-align:center;"><tr><td style="width:50%;">Mengetahui,<br>Kepala Sekolah<br><br><br><br><strong><u>${master.namaKepsek||"..."}</u></strong><br>NIP. ${master.nipKepsek||"..."}</td><td style="width:50%;">Guru<br><br><br><br><strong><u>${master.namaGuru||"..."}</u></strong><br>NIP. ${master.nipGuru||"..."}</td></tr></table></div></body></html>`;
+    const blob=new Blob(["\ufeff",html],{type:"application/msword"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a"); a.href=url; a.download=`Rekap_${displayName}_${selectedMonth}.doc`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    showToast("Laporan berhasil diunduh");
+  };
+
+
+
+  // ── Backup/Restore ──
+  const handleRestore = (data) => {
+    setMaster(p=>({...p,...data.master}));
+    setClasses(data.classes);
+    setActiveClassId(data.classes[0]?.id||"main");
+    setShowBackup(false);
+    showToast("Data berhasil dipulihkan ✓");
+  };
+
+  // ═══════════════════════════════════════════════════════════════════
+  // RENDER
+  // ═══════════════════════════════════════════════════════════════════
+  const TABS = [
+    { id:"data",   icon:"👥", label:"1. Data & Siswa"  },
+    { id:"harian", icon:"📋", label:"2. Absensi Harian" },
+    { id:"rekap",  icon:"📊", label:"3. Rekap & Ekspor" },
+    { id:"libur",  icon:"📅", label:"4. Hari Libur"     },
+  ];
+
+  return (
+    <div style={{ minHeight:"100vh", background:C.slate, fontFamily:"'Crimson Pro','Georgia',serif", color:C.text }}>
+      <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet" />
+
+      {/* ── HEADER ── */}
+      <header style={{ background:C.navy, color:"#fff", padding:"12px 24px", position:"sticky", top:0, zIndex:50, borderBottom:`3px solid ${C.red}` }}>
+        <div style={{ maxWidth:900, margin:"0 auto", display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:8 }}>
+          <div>
+            <div style={{ fontSize:18, fontWeight:700, letterSpacing:"0.05em", textTransform:"uppercase" }}>Aplikasi Presensi Siswa</div>
+            <div style={{ fontSize:11, color:"rgba(255,255,255,0.55)", marginTop:3, maxWidth:380, lineHeight:1.5 }}>
+              Kelola absensi harian, rekap bulanan, dan laporan kehadiran siswa secara digital — cepat, mudah, dan terstruktur.
+            </div>
+          </div>
+          <div style={{ textAlign:"right", display:"flex", flexDirection:"column", alignItems:"flex-end", gap:4 }}>
+            <div style={{ fontSize:11, color:"rgba(255,255,255,0.45)", letterSpacing:"0.04em" }}>Pengembang</div>
+            <div style={{ fontSize:13, fontWeight:700, color:"rgba(255,255,255,0.9)", fontStyle:"italic" }}>Bilqis Gaya Hasanah</div>
+            <button onClick={()=>setShowBackup(true)} style={{ fontSize:10, padding:"3px 10px", borderRadius:20, background:"rgba(255,255,255,0.12)", color:"rgba(255,255,255,0.7)", border:"1px solid rgba(255,255,255,0.2)", cursor:"pointer", fontFamily:"inherit" }}>
+              💾 Backup / Restore
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* ── NAV ── */}
+      <nav style={{ background:C.white, borderBottom:`1px solid ${C.border}`, position:"sticky", top:72, zIndex:40, overflowX:"auto" }}>
+        <div style={{ maxWidth:900, margin:"0 auto", display:"flex" }}>
+          {TABS.map(t => (
+            <button key={t.id} onClick={()=>setTab(t.id)} aria-label={t.label} style={{ flex:1, minWidth:100, padding:"13px 8px", fontSize:11, fontWeight:700, letterSpacing:"0.07em", textTransform:"uppercase", border:"none", background:"transparent", cursor:"pointer", borderBottom:tab===t.id?`3px solid ${C.red}`:"3px solid transparent", color:tab===t.id?C.red:C.muted, transition:"all 0.15s", display:"flex", flexDirection:"column", alignItems:"center", gap:4, fontFamily:"inherit" }}>
+              <span style={{ fontSize:16 }}>{t.icon}</span>
+              <span style={{ fontSize:10 }}>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <main style={{ maxWidth:900, margin:"0 auto", padding:"24px 16px 80px" }}>
+
+        {/* ════════════════════════════════════════════════════
+            TAB 1: DATA & SISWA
+        ════════════════════════════════════════════════════ */}
+        {tab==="data" && (
+          <div>
+            {/* Info Sekolah */}
+            <div style={card()}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16, paddingBottom:12, borderBottom:`1px solid ${C.border}` }}>
+                <span style={{ fontSize:13, fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:C.navy }}>🏫 Informasi Sekolah & Guru</span>
+              </div>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 }}>
+                <div style={{ gridColumn:"span 2" }}>
+                  <label style={label()}>Nama Sekolah</label>
+                  <input style={inp()} value={master.namaSekolah} onChange={e=>setMaster(p=>({...p,namaSekolah:e.target.value.toUpperCase()}))} placeholder="SD MUHAMMADIYAH METRO PUSAT" />
+                </div>
+                {[["Nama Kepala Sekolah","namaKepsek","Nama Lengkap, S.Pd."],["NIP Kepala Sekolah","nipKepsek","197xxxxxxxxx"],["Nama Guru","namaGuru","Nama Lengkap, S.Pd."],["NIP Guru","nipGuru","198xxxxxxxxx"]].map(([lbl,key,ph])=>(
+                  <div key={key}>
+                    <label style={label()}>{lbl}</label>
+                    <input style={inp()} value={master[key]} onChange={e=>setMaster(p=>({...p,[key]:e.target.value}))} placeholder={ph} />
+                  </div>
+                ))}
+                <div>
+                  <label style={label()}>Tugas / Jabatan</label>
+                  <select style={inp()} value={master.jenisGuru} onChange={e=>setMaster(p=>({...p,jenisGuru:e.target.value}))}>
+                    <option value="">— Pilih Tugas —</option>
+                    <option value="Guru Kelas">Guru Kelas</option>
+                    <option value="Guru Mata Pelajaran">Guru Mata Pelajaran</option>
+                  </select>
+                </div>
+                {master.jenisGuru==="Guru Kelas" && (
+                  <div>
+                    <label style={label()}>Kelas</label>
+                    <input style={inp()} value={master.kelas} onChange={e=>setMaster(p=>({...p,kelas:e.target.value}))} placeholder="Contoh: 4B" />
+                  </div>
+                )}
+                {master.jenisGuru==="Guru Mata Pelajaran" && (
+                  <div>
+                    <label style={label()}>Mata Pelajaran</label>
+                    <input style={inp()} value={master.mataPelajaran} onChange={e=>setMaster(p=>({...p,mataPelajaran:e.target.value}))} placeholder="IPA, Matematika, ..." />
+                  </div>
+                )}
+                <div>
+                  <label style={label()}>Tahun Ajaran</label>
+                  <select style={inp()} value={master.tahunAjaran} onChange={e=>setMaster(p=>({...p,tahunAjaran:e.target.value}))}>
+                    <option value="">— Pilih —</option>
+                    {TAHUN_AJARAN.map(t=><option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={label()}>Semester</label>
+                  <select style={inp()} value={master.semester} onChange={e=>setMaster(p=>({...p,semester:e.target.value}))}>
+                    <option value="">— Pilih —</option>
+                    <option value="I (Ganjil)">I (Ganjil)</option>
+                    <option value="II (Genap)">II (Genap)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Manajemen Kelas (Guru Mapel) */}
+            {master.jenisGuru==="Guru Mata Pelajaran" && (
+              <div style={card()}>
+                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16, paddingBottom:12, borderBottom:`1px solid ${C.border}` }}>
+                  <span style={{ fontSize:13, fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:C.navy }}>🏷️ Manajemen Kelas</span>
+                  <span style={pill(C.purple,C.purpleLight)}>Guru Mata Pelajaran</span>
+                </div>
+                <div style={{ display:"flex", gap:8, marginBottom:14 }}>
+                  <input style={{ ...inp(), flex:1 }} value={newClassName} onChange={e=>setNewClassName(e.target.value)} placeholder="Nama kelas baru, mis: 7A" onKeyDown={e=>e.key==="Enter"&&addClass()} />
+                  <button style={btn(C.red,"#fff")} onClick={addClass}>+ Tambah Kelas</button>
+                </div>
+                <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
+                  {classes.map(c=>(
+                    <div key={c.id} style={{ display:"flex", alignItems:"center", borderRadius:6, overflow:"hidden", border:`2px solid ${activeClassId===c.id?C.red:C.border}`, background:activeClassId===c.id?C.red:C.white }}>
+                      <button onClick={()=>setActiveClassId(c.id)} style={{ padding:"6px 14px", background:"transparent", border:"none", cursor:"pointer", fontSize:13, fontWeight:700, color:activeClassId===c.id?"#fff":C.text, fontFamily:"inherit" }}>
+                        {c.name} <span style={{ fontSize:11, fontWeight:400, opacity:0.7 }}>({(c.students||[]).length})</span>
+                      </button>
+                      <button onClick={()=>deleteClass(c.id)} aria-label={`Hapus kelas ${c.name}`} style={{ padding:"6px 8px", background:"transparent", border:"none", borderLeft:`1px solid ${activeClassId===c.id?"rgba(255,255,255,0.3)":C.border}`, cursor:"pointer", color:activeClassId===c.id?"rgba(255,255,255,0.8)":C.muted, fontSize:15, fontFamily:"inherit" }}>×</button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Daftar Siswa */}
+            <div style={card()}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16, paddingBottom:12, borderBottom:`1px solid ${C.border}`, flexWrap:"wrap", gap:8 }}>
+                <div>
+                  <span style={{ fontSize:13, fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:C.navy }}>👨‍🎓 Daftar Siswa — {displayName}</span>
+                  <div style={{ fontSize:11, color:C.muted, marginTop:3 }}>{liveStudents.length} siswa terdaftar</div>
+                </div>
+                <button style={btn("transparent",C.muted)} onClick={()=>setShowPaste(!showPaste)}>📋 Impor dari Excel</button>
+              </div>
+
+              {/* Paste area */}
+              {showPaste && (
+                <div style={{ background:C.blueLight, border:`1px solid ${C.blue}33`, borderRadius:8, padding:16, marginBottom:16 }}>
+                  <p style={{ fontSize:12, color:C.blue, marginBottom:8, fontWeight:700 }}>
+                    Format: NO | NIS | NISN | NAMA | L/P — untuk kelas <strong>{displayName}</strong>
+                  </p>
+                  <textarea value={pasteData} onChange={e=>setPasteData(e.target.value)} placeholder="Paste data di sini (Ctrl+V)..." style={{ ...inp(), height:100, fontFamily:"monospace", fontSize:12, resize:"vertical" }} />
+                  <div style={{ display:"flex", gap:8, justifyContent:"flex-end", marginTop:8 }}>
+                    <button style={btn("transparent",C.muted)} onClick={()=>{setShowPaste(false);setPasteData("");}}>Batal</button>
+                    <button style={btn(C.navy,"#fff")} onClick={importPaste}>Proses Data</button>
+                  </div>
+                </div>
+              )}
+
+              {/* Input siswa */}
+              <div style={{ display:"flex", gap:8, flexWrap:"wrap", padding:"14px 16px", background:C.slate, borderRadius:8, marginBottom:16, alignItems:"flex-end" }}>
+                <div style={{ flex:"1 1 80px", minWidth:80 }}>
+                  <label style={label({ marginBottom:3 })}>NIS</label>
+                  <input style={inp()} value={newStudent.nis} onChange={e=>setNewStudent(p=>({...p,nis:e.target.value}))} placeholder="NIS" />
+                </div>
+                <div style={{ flex:"1 1 100px", minWidth:100 }}>
+                  <label style={label({ marginBottom:3 })}>NISN</label>
+                  <input style={inp()} value={newStudent.nisn} onChange={e=>setNewStudent(p=>({...p,nisn:e.target.value}))} placeholder="NISN" />
+                </div>
+                <div style={{ flex:"3 1 180px", minWidth:160 }}>
+                  <label style={label({ marginBottom:3 })}>Nama Lengkap</label>
+                  <input style={inp()} value={newStudent.nama} onChange={e=>setNewStudent(p=>({...p,nama:e.target.value}))} placeholder="Nama Lengkap Siswa" onKeyDown={e=>e.key==="Enter"&&addStudent()} />
+                </div>
+                <div style={{ flex:"0 0 80px" }}>
+                  <label style={label({ marginBottom:3 })}>L/P</label>
+                  <select style={inp()} value={newStudent.jk} onChange={e=>setNewStudent(p=>({...p,jk:e.target.value}))}>
+                    <option value="L">L</option><option value="P">P</option>
+                  </select>
+                </div>
+                <button style={btn(C.red,"#fff",{ flexShrink:0 })} onClick={addStudent}>+ Tambah</button>
+              </div>
+
+              {/* Search */}
+              <div style={{ marginBottom:12 }}>
+                <input style={inp({ paddingLeft:36, backgroundImage:"url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236B7A99' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E\")", backgroundRepeat:"no-repeat", backgroundPosition:"10px center" })} value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} placeholder="  Cari nama, NIS, atau NISN..." />
+              </div>
+
+              {/* Tabel */}
+              <div style={{ overflowX:"auto" }}>
+                <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                  <thead>
+                    <tr>
+                      {["No","NIS","NISN","Nama Siswa","L/P","Edit","Hapus"].map((h,i)=>(
+                        <th key={h} style={thS(i===3?{textAlign:"left",paddingLeft:12}:{})}>{ h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStudents.length===0 ? (
+                      <tr><td colSpan={7} style={{ padding:"40px 0", textAlign:"center", color:C.muted, fontStyle:"italic", fontSize:13 }}>
+                        {searchQuery ? `Tidak ada siswa yang cocok dengan "${searchQuery}".` : "Belum ada siswa di kelas ini."}
+                      </td></tr>
+                    ) : filteredStudents.map((st,i)=>(
+                      <tr key={st.id} style={{ background:i%2===0?C.white:C.slate }}>
+                        <td style={tdS()}>{i+1}</td>
+                        <td style={tdS({ fontFamily:"monospace", fontSize:12 })}>{st.nis}</td>
+                        <td style={tdS({ fontFamily:"monospace", fontSize:12 })}>{st.nisn}</td>
+                        <td style={tdS({ textAlign:"left", paddingLeft:12, fontWeight:600, textTransform:"uppercase" })}>{st.nama}</td>
+                        <td style={tdS()}>
+                          <span style={pill(st.jk==="L"?C.blue:"#0B6B5E", st.jk==="L"?C.blueLight:"#E0F5F1")}>{st.jk}</span>
+                        </td>
+                        <td style={tdS()}>
+                          <button onClick={()=>setEditingStudent(st)} aria-label={`Edit ${st.nama}`} style={{ background:"none", border:"none", cursor:"pointer", color:C.blue, fontSize:16 }}>✏️</button>
+                        </td>
+                        <td style={tdS()}>
+                          <button onClick={()=>deleteStudent(st.id)} aria-label={`Hapus ${st.nama}`} style={{ background:"none", border:"none", cursor:"pointer", color:C.red, fontSize:16 }}>🗑</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ marginTop:10, display:"flex", justifyContent:"space-between", fontSize:12, color:C.muted }}>
+                <span>Menampilkan <strong>{filteredStudents.length}</strong> dari <strong>{liveStudents.length}</strong> siswa</span>
+                <span>L: {liveStudents.filter(s=>s.jk==="L").length} · P: {liveStudents.filter(s=>s.jk==="P").length}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════
+            TAB 2: ABSENSI HARIAN
+        ════════════════════════════════════════════════════ */}
+        {tab==="harian" && (
+          <div>
+            {master.jenisGuru==="Guru Mata Pelajaran" && (
+              <div style={{ ...card(), padding:"12px 16px", marginBottom:12 }}>
+                <div style={{ display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+                  <span style={{ fontSize:12, fontWeight:700, color:C.muted, whiteSpace:"nowrap" }}>KELAS AKTIF:</span>
+                  <select style={{ ...inp(), maxWidth:220 }} value={activeClassId} onChange={e=>setActiveClassId(e.target.value)}>
+                    {classes.map(c=><option key={c.id} value={c.id}>{c.name} ({(c.students||[]).length} siswa)</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div style={{ background:C.navy, borderRadius:8, padding:"16px 24px", marginBottom:16, display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
+              <div>
+                <label style={label({ color:"rgba(255,255,255,0.5)" })}>Pilih Tanggal Absensi</label>
+                <input type="date" value={selectedDate} onChange={e=>setSelectedDate(e.target.value)}
+                  style={{ ...inp(), background:"rgba(255,255,255,0.1)", color:"#fff", border:"1px solid rgba(255,255,255,0.2)", width:"auto", minWidth:180 }} />
+              </div>
+              <div style={{ textAlign:"right" }}>
+                <div style={{ fontSize:14, fontWeight:700, color:"#fff" }}>{displayName}</div>
+                <div style={{ fontSize:11, color:"rgba(255,255,255,0.5)" }}>{master.namaSekolah||"—"}</div>
+              </div>
+            </div>
+
+            {!selectedDate ? (
+              <div style={{ ...card(), textAlign:"center", padding:"60px 20px", color:C.muted }}>
+                <div style={{ fontSize:48, marginBottom:12 }}>📋</div>
+                <p style={{ fontSize:15, fontWeight:600 }}>Pilih tanggal untuk mulai absensi</p>
+                <p style={{ fontSize:13, marginTop:6 }}>Gunakan input tanggal di atas</p>
+              </div>
+            ) : isHoliday(selectedDate) ? (
+              <div style={{ ...card(), textAlign:"center", padding:"40px 20px", background:C.redLight, border:`1px solid ${C.red}33` }}>
+                <div style={{ fontSize:40, marginBottom:8 }}>🏖️</div>
+                <p style={{ fontSize:15, fontWeight:700, color:C.red }}>Tanggal ini adalah Hari Libur</p>
+                <p style={{ fontSize:12, color:C.muted, marginTop:4 }}>Ubah status hari libur di tab "Hari Libur".</p>
+              </div>
+            ) : liveStudents.length===0 ? (
+              <div style={{ ...card(), textAlign:"center", padding:"40px 20px", color:C.muted }}>
+                <p style={{ fontSize:14 }}>Belum ada data siswa di <strong>{displayName}</strong>.</p>
+                <button style={{ ...btn(C.navy,"#fff"), marginTop:12 }} onClick={()=>setTab("data")}>→ Tambah Siswa</button>
+              </div>
+            ) : (
+              <div style={card({ padding:0, overflow:"hidden" })}>
+                <div style={{ background:C.slate, padding:"12px 20px", display:"flex", alignItems:"center", justifyContent:"space-between", borderBottom:`1px solid ${C.border}`, flexWrap:"wrap", gap:8 }}>
+                  <div>
+                    <span style={{ fontSize:12, fontWeight:700, color:C.navy, textTransform:"uppercase", letterSpacing:"0.06em" }}>Presensi {selectedDate}</span>
+                    <span style={{ fontSize:11, color:C.muted, marginLeft:10 }}>{displayName} · {liveStudents.length} siswa</span>
+                  </div>
+                  <span style={(classes.find(c=>c.id===activeClassId)||classes[0])?.attendance?.[selectedDate]?._confirmed ? pill(C.green,C.greenLight) : pill(C.amber,C.amberLight)}>
+                    {(classes.find(c=>c.id===activeClassId)||classes[0])?.attendance?.[selectedDate]?._confirmed ? "✓ Terkonfirmasi" : "⏳ Draft"}
+                  </span>
+                </div>
+
+                {/* Quick fill */}
+                <div style={{ padding:"10px 20px", borderBottom:`1px solid ${C.border}`, display:"flex", gap:6, flexWrap:"wrap", alignItems:"center" }}>
+                  <span style={{ fontSize:11, color:C.muted, fontWeight:700, marginRight:4 }}>Isi semua:</span>
+                  {Object.entries(STATUS).map(([k,v])=>(
+                    <button key={k} onClick={()=>setAllStatus(k)} style={btn("transparent",v.color,{ padding:"5px 12px", border:`1px solid ${v.color}33`, fontSize:11 })}>
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* List */}
+                <div>
+                  {liveStudents.map((st,i)=>{
+                    const cur=getStatus(st.id,selectedDate)||"H";
+                    return (
+                      <div key={st.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 20px", background:i%2===0?C.white:C.slate, borderBottom:`1px solid ${C.border}` }}>
+                        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                          <div style={{ width:30, height:30, borderRadius:"50%", background:st.jk==="L"?C.blueLight:"#E0F5F1", color:st.jk==="L"?C.blue:"#0B6B5E", fontSize:11, fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>{i+1}</div>
+                          <div>
+                            <div style={{ fontSize:13, fontWeight:700, textTransform:"uppercase" }}>{st.nama}</div>
+                            <div style={{ fontSize:11, color:C.muted, fontFamily:"monospace" }}>NIS: {st.nis} · {st.jk==="L"?"Laki-laki":"Perempuan"}</div>
+                          </div>
+                        </div>
+                        <div style={{ display:"flex", gap:4 }}>
+                          {Object.entries(STATUS).map(([k,v])=>(
+                            <button key={k} onClick={()=>handleAtt(st.id,k)} aria-label={`${st.nama} - ${v.label}`} style={{ width:44, height:38, border:cur===k?"none":`1px solid ${C.border}`, borderRadius:6, cursor:"pointer", fontSize:12, fontWeight:700, background:cur===k?v.color:C.white, color:cur===k?"#fff":C.muted, transition:"all 0.1s", fontFamily:"inherit" }}>{k}</button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Confirm */}
+                <div style={{ padding:"16px 20px", borderTop:`1px solid ${C.border}`, background:C.slate, display:"flex", justifyContent:"center" }}>
+                  <button onClick={confirmDay} style={{ ...btn((classes.find(c=>c.id===activeClassId)||classes[0])?.attendance?.[selectedDate]?._confirmed?C.green:C.navy,"#fff"), padding:"12px 32px", fontSize:13, width:"100%", maxWidth:380, justifyContent:"center" }}>
+                    {(classes.find(c=>c.id===activeClassId)||classes[0])?.attendance?.[selectedDate]?._confirmed ? "✓ Presensi Sudah Tersimpan & Valid" : "Simpan & Konfirmasi Presensi"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════
+            TAB 3: REKAP & EKSPOR
+        ════════════════════════════════════════════════════ */}
+        {tab==="rekap" && (
+          <div>
+            {master.jenisGuru==="Guru Mata Pelajaran" && (
+              <div style={{ ...card(), padding:"12px 16px", marginBottom:12 }}>
+                <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+                  <span style={{ fontSize:12, fontWeight:700, color:C.muted, whiteSpace:"nowrap" }}>KELAS AKTIF:</span>
+                  <select style={{ ...inp(), maxWidth:220 }} value={activeClassId} onChange={e=>setActiveClassId(e.target.value)}>
+                    {classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* Toolbar */}
+            <div style={{ ...card(), padding:"14px 20px" }}>
+              <div style={{ display:"flex", alignItems:"flex-end", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
+                <div>
+                  <label style={label()}>Periode Rekap</label>
+                  <input type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} style={{ ...inp(), width:"auto", minWidth:180 }} />
+                </div>
+                <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+                  <button style={btn("transparent",C.muted)} onClick={()=>setShowChart(!showChart)}>{showChart?"🙈 Sembunyikan":"📊 Grafik"}</button>
+                  <button style={btn(C.navy,"#fff")} onClick={exportWord} disabled={recap.length===0}>⬇️ Unduh .DOC</button>
+                </div>
+              </div>
+            </div>
+
+            {/* Stat cards */}
+            <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10, marginBottom:12 }}>
+              {[
+                { lbl:"HARI EFEKTIF", val:`${he} hari`, c:C.navy,  bg:C.navyLight },
+                { lbl:"% SAKIT",      val:`${pS}%`,    c:C.amber,  bg:C.amberLight },
+                { lbl:"% IZIN",       val:`${pI}%`,    c:C.blue,   bg:C.blueLight },
+                { lbl:"% ALPA",       val:`${pA}%`,    c:C.red,    bg:C.redLight },
+              ].map(b=>(
+                <div key={b.lbl} style={{ background:b.bg, border:`1px solid ${b.c}22`, borderRadius:8, padding:"12px 16px", textAlign:"center" }}>
+                  <div style={{ fontSize:10, fontWeight:700, color:b.c, letterSpacing:"0.06em", marginBottom:4 }}>{b.lbl}</div>
+                  <div style={{ fontSize:20, fontWeight:700, color:b.c }}>{b.val}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ background:C.navy, borderRadius:8, padding:"14px 20px", marginBottom:16, display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+              <span style={{ fontSize:12, fontWeight:700, letterSpacing:"0.07em", color:"rgba(255,255,255,0.65)", textTransform:"uppercase" }}>Total Ketidakhadiran — {displayName}</span>
+              <span style={{ fontSize:26, fontWeight:700, color:parseFloat(pT)>10?"#6EE7D4":"#A7F3E6" }}>{pT}%</span>
+            </div>
+
+            {/* Chart */}
+            {showChart && (
+              <div style={card()}>
+                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16, paddingBottom:12, borderBottom:`1px solid ${C.border}` }}>
+                  <span style={{ fontSize:13, fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:C.navy }}>📊 Grafik Kehadiran — {fmtMonthYear(selectedMonth)}</span>
+                </div>
+                <AttendanceChart recap={recap} hariEfektif={he} />
+              </div>
+            )}
+
+            {/* Tip */}
+            <div style={{ ...card(), background:C.amberLight, border:`1px solid ${C.amber}33`, padding:"12px 16px", marginBottom:12 }}>
+              <p style={{ fontSize:12, color:C.amber, margin:0, lineHeight:1.7 }}>
+                <strong>💡 Tips:</strong> Klik angka tanggal di header tabel → toggle hari libur. Klik sel absensi siswa → ubah status (● → S → I → A → kosong).
+              </p>
+            </div>
+
+            {/* Tabel Rekap */}
+            <div style={card()}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:14, paddingBottom:12, borderBottom:`1px solid ${C.border}` }}>
+                <span style={{ fontSize:13, fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:C.navy }}>Tabel Rekap — {fmtMonthYear(selectedMonth)}</span>
+                <span style={{ fontSize:12, color:C.muted }}>{displayName} · {recap.length} siswa</span>
+              </div>
+              <div style={{ overflowX:"auto" }}>
+                <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12, minWidth:700 }}>
+                  <thead>
+                    <tr>
+                      <th style={thS({ width:32 })}>No</th>
+                      <th style={thS({ textAlign:"left", paddingLeft:10, minWidth:160 })}>Nama Siswa</th>
+                      <th style={thS({ width:36 })}>L/P</th>
+                      {Array.from({length:days},(_,i)=>{
+                        const ds=`${selectedMonth}-${String(i+1).padStart(2,"0")}`;
+                        const hol=isHoliday(ds);
+                        return (
+                          <th key={i} onClick={()=>toggleHoliday(ds)} title="Klik untuk tandai/hapus hari libur"
+                            style={thS({ width:20, cursor:"pointer", background:hol?"#064E4E":C.navy, color:hol?"#6EE7D4":"#fff", borderLeft:hol?"2px solid #0EA5A5":undefined })}>
+                            {i+1}
+                          </th>
+                        );
+                      })}
+                      {[["H","#0A4A3C"],["S","#B45309"],["I","#0B4F5E"],["A","#064E4E"]].map(([k,bg])=>(
+                        <th key={k} style={thS({ width:28, background:bg })}>{k}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recap.length===0 ? (
+                      <tr><td colSpan={days+7} style={{ padding:"40px 0", textAlign:"center", color:C.muted, fontSize:13 }}>Tidak ada data siswa untuk {displayName}.</td></tr>
+                    ) : recap.map((st,idx)=>(
+                      <tr key={st.id} style={{ background:idx%2===0?C.white:C.slate }}>
+                        <td style={tdS()}>{idx+1}</td>
+                        <td style={tdS({ textAlign:"left", paddingLeft:10, fontWeight:600, textTransform:"uppercase", fontSize:11 })}>{st.nama}</td>
+                        <td style={tdS()}>{st.jk}</td>
+                        {Array.from({length:days},(_,i)=>{
+                          const ds=`${selectedMonth}-${String(i+1).padStart(2,"0")}`;
+                          const hol=isHoliday(ds);
+                          const liveClass=classes.find(c=>c.id===activeClassId)||classes[0]||{attendance:{}};
+                          const dayData2=liveClass.attendance?.[ds];
+                          const isConfDay=dayData2?._confirmed;
+                          let val="", color=C.text;
+                          if(isConfDay&&!hol){ const s2=(dayData2&&dayData2[st.id])||"H"; val=s2==="H"?"●":s2; color=STATUS[s2]?.color||C.text; }
+                          return (
+                            <td key={i} onClick={()=>clickCell(st.id,ds)} title={hol?"Hari Libur":`Edit ${st.nama} tgl ${i+1}`}
+                              style={tdS({ padding:"4px 2px", background:hol?"#E6FAFA":undefined, cursor:hol?"not-allowed":"pointer", color, fontWeight:700, fontSize:11, borderLeft:hol?"1.5px solid #0EA5A5":undefined, borderRight:hol?"1.5px solid #0EA5A5":undefined })}>
+                              {val}
+                            </td>
+                          );
+                        })}
+                        <td style={tdS({ fontWeight:700, color:C.green })}>{st.H}</td>
+                        <td style={tdS({ fontWeight:700, color:C.amber })}>{st.S}</td>
+                        <td style={tdS({ fontWeight:700, color:C.blue })}>{st.I}</td>
+                        <td style={tdS({ fontWeight:700, color:C.red })}>{st.A}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════
+            TAB 4: HARI LIBUR
+        ════════════════════════════════════════════════════ */}
+        {tab==="libur" && <HolidayManager master={master} setMaster={setMaster} />}
+
+      </main>
+
+      {/* ── FOOTER ── */}
+      <footer style={{ background:C.white, borderTop:`1px solid ${C.border}`, padding:"28px 16px 20px", textAlign:"center" }}>
+        <p style={{ fontSize:11, fontWeight:700, letterSpacing:"0.12em", textTransform:"uppercase", color:C.muted, marginBottom:14 }}>
+          Follow &amp; Support Developer
+        </p>
+        <div style={{ display:"flex", justifyContent:"center", flexWrap:"wrap", gap:10, marginBottom:18 }}>
+          {SOCIAL.map(({ label:lbl, url }) => (
+            <a key={lbl} href={url} target="_blank" rel="noopener noreferrer" aria-label={lbl}
+              style={{ display:"inline-flex", alignItems:"center", gap:7, padding:"8px 18px", border:`1px solid ${C.border}`, borderRadius:24, fontSize:13, fontWeight:600, color:C.text, textDecoration:"none", background:C.white, transition:"all 0.15s" }}
+              onMouseEnter={e=>{e.currentTarget.style.borderColor=C.navy;e.currentTarget.style.background=C.slate;}}
+              onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.background=C.white;}}>
+              {lbl}
+            </a>
+          ))}
+        </div>
+        <p style={{ fontSize:11, color:C.muted, margin:0 }}>
+          © 2026 Bilqis Gaya Hasanah · Aplikasi Presensi Siswa
+        </p>
+      </footer>
+
+      {/* ── MODALS & OVERLAYS ── */}
+      {toast && <Toast msg={toast.msg} type={toast.type} onDone={()=>setToast(null)} />}
+      {confirm && <ConfirmModal msg={confirm.msg} onYes={confirm.onYes} onNo={()=>setConfirm(null)} />}
+      {editingStudent && <EditStudentModal student={editingStudent} onSave={saveEditStudent} onClose={()=>setEditingStudent(null)} />}
+      {showBackup && <BackupModal data={{ master, classes }} onRestore={handleRestore} onClose={()=>setShowBackup(false)} />}
+    </div>
+  );
+}
+
+
+    // Mount app
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
